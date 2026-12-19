@@ -1,11 +1,16 @@
 import os
+import hashlib
+import shutil
+import time
 import tkinter as tk
 from tkinter import filedialog, messagebox
+
+APP_VERSION = "1.1.0"
 
 class MainApplication(tk.Tk):
     def __init__(self):
         super().__init__()
-        self.title("Reach Map & Gametype String Editor")
+        self.title(f"Reach Map & Gametype String Editor v{APP_VERSION}")
         self.geometry("600x275")  # Adjusted to accommodate the new entry widget
         self.last_dir = os.path.expanduser("~")
         self.initial_dir = "C:\\Program Files (x86)\\Steam\\steamapps\\common\\Halo The Master Chief Collection\\haloreach\\map_variants"
@@ -110,9 +115,9 @@ class MainApplication(tk.Tk):
             ("Steam", "Saved Map Variants"): self.get_dynamic_path(subfolder="Map"),
             # Add paths for "Windows Store" options, which I will leave as placeholders for you to fill in
             ("Windows Store", "Built-In Map Variants"): "C:\\XboxGames\\Halo- The Master Chief Collection\\Content\\haloreach\\map_variants",
-            ("Windows Store", "Saved Map Variants"): self.get_dynamic_path(subfolder="GameType"),
+            ("Windows Store", "Saved Map Variants"): self.get_dynamic_path(subfolder="Map"),
             ("Windows Store", "Built-In Game Variants"): "C:\\XboxGames\\Halo- The Master Chief Collection\\Content\\haloreach\\game_variants",
-            ("Windows Store", "Saved Game Variants"): self.get_dynamic_path(subfolder="Map"),
+            ("Windows Store", "Saved Game Variants"): self.get_dynamic_path(subfolder="GameType"),
         }
 
         # Update the default path based on the current selections
@@ -280,6 +285,9 @@ class MainApplication(tk.Tk):
             with open(file_path, 'rb') as file:
                 file_data = file.read()
 
+            # Offer to repair files damaged by saves from older versions of this tool
+            file_data = self.check_for_damage(file_path, file_data)
+
             # Use the new function to extract title and description
             title, description = read_string_at_offset(file_data)
 
@@ -301,19 +309,49 @@ class MainApplication(tk.Tk):
     def update_file_path_entry(self, path):
         self.file_path_var.set(path)  # Update the StringVar associated with the Label
 
-    def save_changes(self):
-        if os.path.basename(self.current_file_path) in excluded_files:
-            messagebox.showerror("Error", "This file is protected and cannot be renamed.")
-            return
-        
-        new_title = self.title_entry.get()
-        new_description = self.desc_text.get("1.0", "end-1c")
-        new_file_name = self.file_name_entry.get()
+    def check_for_damage(self, file_path, file_data):
+        """Offers to repair a file damaged by an older version's save. Returns the file's (possibly repaired) contents."""
+        try:
+            shift = end_marker_shift(file_data)
+        except ValueError as e:
+            messagebox.showwarning("Damaged File", f"This file can't be edited safely: {e}.")
+            return file_data
+        if shift == 0:
+            return file_data
+        if shift is None:
+            messagebox.showwarning("Damaged File", "This file's end-of-file marker is missing, so it can't be edited safely.")
+            return file_data
+        try:
+            repaired = repair_data(file_data)
+        except ValueError as e:
+            messagebox.showwarning("Damaged File", f"This file was damaged by an earlier save and can't be repaired automatically: {e}.")
+            return file_data
+        if os.path.basename(file_path) in excluded_files:
+            return file_data
+        if not messagebox.askyesno("Repair File?",
+                                   "This file was damaged by a save from an older version of this tool: the title or "
+                                   "description was saved with a different length, which shifted the rest of the file.\n\n"
+                                   "Damaged files may not show up in MCC's saved maps and gametypes.\n\n"
+                                   "Repair it now? A backup of the damaged version is made first."):
+            return file_data
+        try:
+            backup_path = backup_file(file_path)
+            write_file_safely(file_path, repaired)
+        except OSError as e:
+            messagebox.showerror("Error", f"Failed to repair the file: {e}")
+            return file_data
+        messagebox.showinfo("Repaired", f"The file was repaired.\n\nA backup of the damaged version is in:\n{os.path.dirname(backup_path)}")
+        return repaired
 
+    def save_changes(self):
         if not self.current_file_path:
             messagebox.showwarning("Warning", "No file selected.")
             return
-        
+        if os.path.basename(self.current_file_path) in excluded_files:
+            messagebox.showerror("Error", "This file is protected and cannot be renamed.")
+            return
+
+        new_file_name = self.file_name_entry.get()
         title = self.title_var.get()
         description = self.desc_text.get("1.0", "end-1c").rstrip()  # Remove trailing newline
 
@@ -328,40 +366,43 @@ class MainApplication(tk.Tk):
         dir_path = os.path.dirname(self.current_file_path)
         original_file_name = os.path.basename(self.current_file_path)
         new_file_path = os.path.join(dir_path, new_file_name)
+        renaming = new_file_name != original_file_name
 
         # Check if the new file name is different and if the new file already exists
-        if new_file_name != original_file_name and os.path.exists(new_file_path):
+        if renaming and os.path.exists(new_file_path):
+            if os.path.basename(new_file_path) in excluded_files:
+                messagebox.showerror("Error", "That file is protected and cannot be overwritten.")
+                return
             response = messagebox.askyesno("Confirm Overwrite", "The file already exists. Do you want to overwrite it?")
             if not response:
                 return  # User chose not to overwrite the existing file
 
-        # If the file name has been changed, update the current file path
-        if new_file_name != original_file_name:
-            try:
-                os.rename(self.current_file_path, new_file_path)
-                self.current_file_path = new_file_path  # Update the current file path to the new path
-            except OSError as e:
-                messagebox.showerror("Error", f"Failed to rename the file: {e}")
-                return
-
-        # Proceed with saving changes to the file content (title, description, etc.)
+        # Work out the new file contents before changing anything, so a problem leaves the file as it was
         try:
-            # These functions should open the file, make the necessary modifications, and save the changes.
-            # Read the entire file into memory (ensure the file is not too large for this operation)
             with open(self.current_file_path, 'rb') as file:
                 file_data = file.read()
+            new_data = rewrite_strings(file_data, title, description)
+        except ValueError as e:
+            messagebox.showerror("Error", f"Changes were not saved: {e}.")
+            return
+        except OSError as e:
+            messagebox.showerror("Error", f"Failed to read the file: {e}")
+            return
 
-            # Use the new function to extract title and description
-            title, description = read_string_at_offset(file_data)
-
-            if new_title:  # Check if there's a new title to update
-                replace_and_save_binary(self.current_file_path, title, new_title)
-            if new_description:  # Check if there's a new description to update
-                replace_and_save_binary(self.current_file_path, description, new_description)
-            
-            messagebox.showinfo("Success", "Changes saved successfully!")
-        except Exception as e:
+        try:
+            backup_path = backup_file(self.current_file_path)
+            if renaming:
+                if os.path.exists(new_file_path):
+                    backup_file(new_file_path)
+                os.replace(self.current_file_path, new_file_path)  # unlike os.rename, can overwrite on Windows
+                self.current_file_path = new_file_path  # Update the current file path to the new path
+            if new_data != file_data:
+                write_file_safely(self.current_file_path, new_data)
+        except OSError as e:
             messagebox.showerror("Error", f"Failed to save changes: {e}")
+            return
+
+        messagebox.showinfo("Success", f"Changes saved successfully!\n\nA backup of the previous version is in:\n{os.path.dirname(backup_path)}")
 
 def read_string_at_offset(data):
     major = int.from_bytes(data[0x3C:0x3E], 'big')
@@ -384,63 +425,176 @@ def read_string_at_offset(data):
 
     return title, desc
 
-def string_to_binary_utf16le(input_string):
-    """Converts a string to its binary representation in UTF-16LE format without spaces."""
-    utf16le_bytes = input_string.encode('utf-16le')  # Encode the string in UTF-16LE
-    # Convert each byte to an 8-bit binary string and concatenate them directly
-    binary_string = ''.join(f'{byte:08b}' for byte in utf16le_bytes)
-    return binary_string
+# --- Saving ---------------------------------------------------------------------------------
+#
+# A Reach map or gametype file is a chain of blocks: _blf; chdr, the content header, which holds
+# the title and description shown in menus; mvar (maps) or mpvr (gametypes), which holds a second
+# copy of the title and description packed into its bit-level data; and _eof, which ends the file.
+#
+# Versions before 1.1.0 saved by searching the whole file for the old text and replacing what
+# they found. When the new text had a different length, that shifted the rest of the file, so
+# the _eof block ended up out of place, and if the description contained the title, the content
+# header itself shifted. Those files may not show up in MCC's saved content.
+#
+# The functions below write each copy in place instead, so the file's size and layout never
+# change, and can repair files damaged by those older saves.
 
-def replace_first_occurrence(binary_content, original_binary, replacement_binary, preserve_after_second_occurrence=True):
-    """Replaces the first occurrence of original_binary with replacement_binary in binary_content."""
-    first_index = binary_content.find(original_binary)
+TITLE_OFFSET = 0x0C0        # content header title: 128 UTF-16 characters
+DESCRIPTION_OFFSET = 0x1C0  # content header description: 128 UTF-16 characters
+EOF_HEADER = b"_eof\x00\x00\x00\x11"  # the end-of-file block's signature and size
+# The salt for gametype (mpvr) block checksums, as ReachVariantTool writes them.
+MPVR_SHA1_SALT = bytes([
+    0xED, 0xD4, 0x30, 0x09, 0x66, 0x6D, 0x5C, 0x4A, 0x5C, 0x36, 0x57, 0xFA, 0xB4, 0x0E, 0x02, 0x2F,
+    0x53, 0x5A, 0xC6, 0xC9, 0xEE, 0x47, 0x1F, 0x01, 0xF1, 0xA4, 0x47, 0x56, 0xB7, 0x71, 0x4F, 0x1C, 0x36, 0xEC,
+])
+BACKUP_FOLDER = os.path.join(os.environ.get("LOCALAPPDATA") or os.path.expanduser("~"), "ReachStringEditor", "Backups")
 
-    if first_index != -1:
-        # Replace the original binary with the replacement binary in the binary content
-        #Calculate the difference in length between the original and replacement binary
-        difference = len(original_binary) - len(replacement_binary)
-        temp = replacement_binary
-        if difference > 0:
-            temp += "0" * difference
-        binary_3 = binary_content[first_index + len(temp):]
-        binary_1 = binary_content[:first_index] + temp
-        binary_content = binary_1 + binary_3
-        #Remove 8 zeroes from replacement binary
-        # If specified, preserve bytes after the second occurrence
-        if preserve_after_second_occurrence:
-            # Find the index of the original binary after the first occurrence
-            second_index = binary_content.find(original_binary, first_index + len(replacement_binary))
-            if second_index != -1:
-                # Preserve bytes after the second occurrence
-                leng = len(original_binary)
-                preserved_bytes = binary_content[second_index + leng:]
-                untilSecond = binary_content[:second_index]
-                binary_content = untilSecond + replacement_binary + preserved_bytes
-            
-                third_index = binary_content.find(original_binary, second_index + len(replacement_binary))
-                if third_index != -1:
-                    # Preserve bytes after the third occurrence
-                    leng = len(original_binary)
-                    preserved_bytes = binary_content[third_index + leng:]
-                    untilThird = binary_content[:third_index]
-                    binary_content = untilThird + replacement_binary + preserved_bytes
 
-    return binary_content
+def to_bits(data):
+    return bin(int.from_bytes(data, 'big'))[2:].zfill(len(data) * 8) if data else ""
 
-def replace_and_save_binary(file_path, original_string, replacement_string):
-    """Replaces the first occurrence of original_string with replacement_string in the binary file."""
-    with open(file_path, 'rb') as binary_file:
-        binary_content = ''.join(format(byte, '08b') for byte in binary_file.read())
 
-    # Use the updated conversion function
-    original_binary = string_to_binary_utf16le(original_string).replace(' ', '')
-    replacement_binary = string_to_binary_utf16le(replacement_string).replace(' ', '')
+def from_bits(bits):
+    return int(bits, 2).to_bytes(len(bits) // 8, 'big') if bits else b""
 
-    binary_content = replace_first_occurrence(binary_content, original_binary, replacement_binary, True)
 
-    with open(file_path, 'wb') as modified_file:
-        byte_array = bytearray(int(binary_content[i:i+8], 2) for i in range(0, len(binary_content), 8))
-        modified_file.write(byte_array)
+def field_is_little_endian(data, offset):
+    """The encoding read_string_at_offset uses for the header field at (offset)."""
+    major = int.from_bytes(data[0x3C:0x3E], 'big')
+    minor = int.from_bytes(data[0x3E:0x40], 'big')
+    if major == 0xFFFF or (major == 0 and minor == 0xFFFF):
+        return True
+    return data[offset] != 0
+
+
+def file_layout(data):
+    """(offset, signature, size, expected offset of _eof) of the mvar/mpvr block. Raises ValueError if unreadable."""
+    if data[:4] != b"_blf" or data[0x30:0x34] != b"chdr":
+        raise ValueError("this isn't a map or gametype file")
+    offset = 0x30 + int.from_bytes(data[0x34:0x38], 'big')  # the data block follows the content header
+    signature = data[offset:offset + 4]
+    if signature not in (b"mpvr", b"mvar"):
+        raise ValueError("the file's header has been shifted by an earlier edit, so the map/gametype data isn't where it belongs")
+    size = int.from_bytes(data[offset + 4:offset + 8], 'big')
+    return offset, signature, size, offset + size
+
+
+def end_marker_shift(data):
+    """How many bytes the _eof block sits from where it belongs: 0 if it's in place, None if it's missing."""
+    offset, _, _, expected = file_layout(data)
+    if data[expected:expected + 8] == EOF_HEADER:
+        return 0
+    found = []
+    index = data.find(EOF_HEADER, offset + 12)
+    while index != -1:
+        found.append(index)
+        index = data.find(EOF_HEADER, index + 1)
+    return min(found, key=lambda i: abs(i - expected)) - expected if found else None
+
+
+def repair_data(data):
+    """Undoes the shift left by an older version's save. Returns the repaired bytes, or raises ValueError."""
+    _, _, _, expected = file_layout(data)
+    shift = end_marker_shift(data)
+    if shift is None:
+        raise ValueError("the end-of-file marker is missing")
+    if shift == 0:
+        raise ValueError("the file's layout is already normal")
+    actual = expected + shift
+    if shift < 0:
+        # The text got shorter, so everything after it moved up: put the lost padding back before _eof.
+        repaired = data[:actual] + b"\0" * -shift + data[actual:]
+    else:
+        # The text got longer, so the data spilled past the end of its block: drop the spilled padding, if that's all it is.
+        if any(data[actual - shift:actual]):
+            raise ValueError("the map/gametype data grew past the end of its block, so lining it back up would cut off real data")
+        repaired = data[:actual - shift] + data[actual:]
+    if end_marker_shift(repaired) != 0:
+        raise ValueError("the repair didn't line the file back up")
+    return repaired
+
+
+def mpvr_hash_is_valid(data, offset):
+    length = int.from_bytes(data[offset + 0x24:offset + 0x28], 'little')
+    if not 0 < length <= int.from_bytes(data[offset + 4:offset + 8], 'big') - 0x28:
+        return False
+    body = data[offset + 0x28:offset + 0x28 + length]
+    return hashlib.sha1(MPVR_SHA1_SALT + length.to_bytes(4, 'big') + body).digest() == data[offset + 0x0C:offset + 0x20]
+
+
+def write_mpvr_hash(data, offset, length):
+    data[offset + 0x24:offset + 0x28] = length.to_bytes(4, 'little')
+    body = bytes(data[offset + 0x28:offset + 0x28 + length])
+    data[offset + 0x0C:offset + 0x20] = hashlib.sha1(MPVR_SHA1_SALT + length.to_bytes(4, 'big') + body).digest()
+
+
+def rewrite_strings(data, title, description):
+    """Returns the file's bytes with the title and description changed in both copies. Raises ValueError if it can't."""
+    shift = end_marker_shift(data)  # also checks the file's layout
+    if shift is None:
+        raise ValueError("the file's end-of-file marker is missing, so it isn't safe to edit")
+    if shift:
+        raise ValueError("this file was damaged by an earlier save; open it again to repair it first")
+    old_title, old_description = read_string_at_offset(data)
+    out = bytearray(data)
+
+    # The content header's fixed-size fields, in the encoding they're read with
+    for offset, text in ((TITLE_OFFSET, title), (DESCRIPTION_OFFSET, description)):
+        encoded = text.encode('utf-16-le' if field_is_little_endian(data, offset) else 'utf-16-be')
+        if len(encoded) > 254:
+            raise ValueError("the text is too long for the file header")
+        out[offset:offset + 256] = encoded.ljust(256, b'\0')
+
+    # The packed copy: UTF-16BE, null-terminated, title then description. The rest of the block's
+    # data moves to make room, within the block, so the block and file keep their sizes.
+    offset, signature, size, end = file_layout(data)
+    start = offset + 0x0C
+    region = to_bits(data[start:end])
+    old_bits = to_bits((old_title + '\0' + old_description + '\0').encode('utf-16-be'))
+    new_bits = to_bits((title + '\0' + description + '\0').encode('utf-16-be'))
+    first = region.find(old_bits)
+    if first == -1:
+        return bytes(out)  # the packed copy already differs from the header (an older edit); leave it be
+    if region.find(old_bits, first + 1) != -1:
+        raise ValueError("the map/gametype data holds the old title and description more than once, so it isn't clear which to change")
+    delta = len(new_bits) - len(old_bits)
+    shifted = region[:first] + new_bits + region[first + len(old_bits):]
+    if delta > 0:
+        if '1' in shifted[-delta:]:
+            free = len(data[start:end]) - len(data[start:end].rstrip(b'\0'))
+            raise ValueError(f"the file only has {free} bytes free and the new text needs {delta // 8} more; "
+                             "use a shorter title or description")
+        shifted = shifted[:-delta]
+    elif delta < 0:
+        shifted += '0' * -delta
+    out[start:end] = from_bits(shifted)
+    if signature == b"mpvr" and mpvr_hash_is_valid(data, offset):
+        old_length = int.from_bytes(data[offset + 0x24:offset + 0x28], 'little')
+        write_mpvr_hash(out, offset, old_length + delta // 8)
+    return bytes(out)
+
+
+def backup_file(file_path):
+    """Copies a file into the backup folder before it's changed. Returns the copy's path."""
+    folder = os.path.join(BACKUP_FOLDER, time.strftime("%Y-%m-%d %H.%M.%S"))
+    os.makedirs(folder, exist_ok=True)
+    name = os.path.basename(file_path)
+    target = os.path.join(folder, name)
+    count = 1
+    while os.path.exists(target):
+        stem, ext = os.path.splitext(name)
+        target = os.path.join(folder, f"{stem} ({count}){ext}")
+        count += 1
+    shutil.copy2(file_path, target)
+    return target
+
+
+def write_file_safely(file_path, data):
+    """Writes the whole file at once, so an error part-way through can't leave it half-written."""
+    temp_path = file_path + ".saving"
+    with open(temp_path, 'wb') as file:
+        file.write(data)
+    os.replace(temp_path, file_path)
 
 if __name__ == "__main__":
     app = MainApplication()
