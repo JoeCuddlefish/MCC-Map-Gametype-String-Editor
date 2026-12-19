@@ -9,9 +9,9 @@ This tool is designed specifically for **Halo Reach** but **might also work for 
 
 ## 🔥 Download
 
-[📥 Download the Reach Map & Gametype String Editor (v1.0.0)](https://github.com/JoeCuddlefish/MCC-Map-Gametype-String-Editor/releases/download/v1.0.0/Reach.Map.Gametype.String.Editor.exe)
+[📥 Download the Reach Map & Gametype String Editor (v1.1.0)](https://github.com/JoeCuddlefish/MCC-Map-Gametype-String-Editor/releases/download/v1.1.0/Reach.Map.Gametype.String.Editor.exe)
 
-> ⚠️ **v1.0.0 can damage files** when a new title or description is a different length from the old one (see [What's new in v1.1.0](#whats-new-in-v110)). Until a v1.1.0 download is posted, run v1.1.0 from source: install Python 3, then run `python ReachStringEditor.py`.
+> ⚠️ **Used v1.0.0?** It could damage files when a new title or description was a different length from the old one, and damaged files can stop showing up in MCC (see [What's new in v1.1.0](#whats-new-in-v110)). Open your edited files in v1.1.0: it offers to repair any that were damaged.
 
 ---
 
