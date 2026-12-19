@@ -11,6 +11,8 @@ This tool is designed specifically for **Halo Reach** but **might also work for 
 
 [📥 Download the Reach Map & Gametype String Editor (v1.0.0)](https://github.com/JoeCuddlefish/MCC-Map-Gametype-String-Editor/releases/download/v1.0.0/Reach.Map.Gametype.String.Editor.exe)
 
+> ⚠️ **v1.0.0 can damage files** when a new title or description is a different length from the old one (see [What's new in v1.1.0](#whats-new-in-v110)). Until a v1.1.0 download is posted, run v1.1.0 from source: install Python 3, then run `python ReachStringEditor.py`.
+
 ---
 
 ## Tutorial Video
@@ -18,6 +20,16 @@ This tool is designed specifically for **Halo Reach** but **might also work for 
 Here's a tutorial video demonstrating how to use the **Reach Map & Gametype String Editor**:
 
 [![Watch the video](https://img.youtube.com/vi/ddvKpaqy7O4/0.jpg)](https://youtu.be/ddvKpaqy7O4)
+
+---
+
+## What's new in v1.1.0
+
+- **Saving no longer damages files.** v1.0.0 saved by searching the whole file for the old text and replacing what it found. When the new text had a different length, that shifted the rest of the file: the end-of-file marker moved, and if the description contained the title, the file header itself shifted. Damaged files can fail to show up in MCC's saved maps and gametypes. v1.1.0 writes the title and description in place, in both places the file stores them, so the file's size and layout never change.
+- **Damaged files can be repaired.** When you open a file damaged by an older save, the editor offers to repair it. Files whose header itself was shifted can't be repaired automatically, and the editor says so.
+- **Automatic backups.** Every save, rename and repair first copies the file to `%LOCALAPPDATA%\ReachStringEditor\Backups`, in a folder named by date and time.
+- **Titles with non-English characters** are now saved correctly in both copies.
+- **Fixes:** the Windows Store "Saved Map Variants" and "Saved Game Variants" options opened each other's folders, and renaming a file onto an existing name failed even after confirming the overwrite.
 
 ---
 
@@ -37,7 +49,8 @@ Here's a tutorial video demonstrating how to use the **Reach Map & Gametype Stri
 
 4. **Editing and Saving Changes:**  
    - Update file names, titles, and descriptions with validation to prevent errors.  
-   - Supports binary editing to save updated titles and descriptions directly to the file.
+   - Saves titles and descriptions in place, without changing the file's size, and backs the file up first.  
+   - Offers to repair files damaged by saves from older versions.
 
 5. **Alphabetize Files (Separate Feature):**  
    - Use the **Alphabetize Folder** button to rename and organize all `.bin`, `.dat`, or `.mvar` files in a selected folder.  
@@ -85,7 +98,7 @@ Here's a tutorial video demonstrating how to use the **Reach Map & Gametype Stri
   - ⚠️ **Might work for:** **Halo 4**  
   - ❌ **Does not work for:** **Halo 3** or **Halo 2 Anniversary**  
 
-- **Backup Your Files:** Always make a backup of your files before editing to prevent unintended data loss.  
+- **Backups:** Saves, renames and repairs are backed up automatically to `%LOCALAPPDATA%\ReachStringEditor\Backups`. Alphabetize Folder only renames files, so keep your own backup before using it.  
 - **Exclusions:** Certain default or critical game files are protected and cannot be edited.  
 - **Folder Organization:** Ensure the selected folder does not contain critical game files before using the alphabetization feature.  
 
