@@ -5,7 +5,7 @@ import time
 import tkinter as tk
 from tkinter import filedialog, messagebox
 
-APP_VERSION = "1.1.0"
+APP_VERSION = "1.1.1"
 
 class MainApplication(tk.Tk):
     def __init__(self):
@@ -124,7 +124,7 @@ class MainApplication(tk.Tk):
         new_default_path = paths.get((platform, path_type), self.initial_dir)
 
         if new_default_path is None:
-            messagebox.showerror("Error", "Could not construct the path. Please check your settings.")
+            messagebox.showerror("Error", "No saved Halo: Reach files were found. Save a map or gametype in Halo: Reach first.")
         else:
             self.default_path = new_default_path
             self.last_dir = self.default_path
@@ -138,28 +138,20 @@ class MainApplication(tk.Tk):
             # print("Default path updated to:", self.default_path)
 
     def get_dynamic_path(self, subfolder="GameType"):
-        user_profile = os.environ['USERPROFILE']  # Gets the user profile directory
-        local_low_path = os.path.join(user_profile, "AppData", "LocalLow", "MCC", "LocalFiles")
-        unique_subdir_path = None
+        """MCC's saved Halo: Reach files: LocalFiles/<profile>/HaloReach/<subfolder>, or None if there are none.
 
+        Other games' folders (Halo3, Halo4...) can be next to HaloReach. With more than one profile, the one used last."""
+        local_files = os.path.join(os.environ['USERPROFILE'], "AppData", "LocalLow", "MCC", "LocalFiles")
+        found = []
         try:
-            for entry in os.listdir(local_low_path):
-                full_entry_path = os.path.join(local_low_path, entry)
-                if os.path.isdir(full_entry_path):
-                    dirs_inside = [d for d in os.listdir(full_entry_path) if os.path.isdir(os.path.join(full_entry_path, d))]
-                    if len(dirs_inside) == 1:
-                        unique_subdir = dirs_inside[0]
-                        # Check if 'HaloReach' is already part of the unique_subdir path
-                        if 'HaloReach' in unique_subdir:
-                            unique_subdir_path = os.path.join(full_entry_path, unique_subdir, subfolder)
-                        else:
-                            unique_subdir_path = os.path.join(full_entry_path, unique_subdir, "HaloReach", subfolder)
-                        break
-        except Exception as e:
+            for profile in sorted(os.listdir(local_files)):
+                reach = os.path.join(local_files, profile, "HaloReach")
+                if os.path.isdir(reach):
+                    folders = [reach, os.path.join(reach, "GameType"), os.path.join(reach, "Map")]
+                    found.append((max(os.path.getmtime(p) for p in folders if os.path.isdir(p)), reach))
+        except OSError as e:
             print(f"Error finding dynamic path: {e}")
-            return None
-
-        return unique_subdir_path
+        return os.path.join(max(found)[1], subfolder) if found else None
 
     def alphabetize_folder(self):
         dir_to_use = self.last_dir if self.file_selected else self.initial_dir

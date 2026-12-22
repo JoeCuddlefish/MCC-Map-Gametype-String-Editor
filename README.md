@@ -9,9 +9,9 @@ This tool is designed specifically for **Halo Reach** but **might also work for 
 
 ## 🔥 Download
 
-[📥 Download the Reach Map & Gametype String Editor (v1.1.0)](https://github.com/JoeCuddlefish/MCC-Map-Gametype-String-Editor/releases/download/v1.1.0/Reach.Map.Gametype.String.Editor.exe)
+[📥 Download the Reach Map & Gametype String Editor (v1.1.1)](https://github.com/JoeCuddlefish/MCC-Map-Gametype-String-Editor/releases/download/v1.1.1/Reach.Map.Gametype.String.Editor.exe)
 
-> ⚠️ **Used v1.0.0?** It could damage files when a new title or description was a different length from the old one, and damaged files can stop showing up in MCC (see [What's new in v1.1.0](#whats-new-in-v110)). Open your edited files in v1.1.0: it offers to repair any that were damaged.
+> ⚠️ **Used v1.0.0?** It could damage files when a new title or description was a different length from the old one, and damaged files can stop showing up in MCC (see [What's new in v1.1.0](#whats-new-in-v110)). Open your edited files in the newest version: it offers to repair any that were damaged.
 
 ---
 
@@ -22,6 +22,10 @@ Here's a tutorial video demonstrating how to use the **Reach Map & Gametype Stri
 [![Watch the video](https://img.youtube.com/vi/ddvKpaqy7O4/0.jpg)](https://youtu.be/ddvKpaqy7O4)
 
 ---
+
+## What's new in v1.1.1
+
+- **Saved maps and gametypes are found if you've also saved something in another Halo game.** Before, "Saved Map Variants" and "Saved Game Variants" only worked when Halo: Reach was the only game with saved files in your MCC profile. With more than one profile on the PC, the one that saved something last is used.
 
 ## What's new in v1.1.0
 
